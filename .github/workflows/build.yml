@@ -1,0 +1,67 @@
+name: Build ArcaneCraft
+
+on:
+  push:
+    paths:
+      - 'source.zip'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_ZIP: ${{ github.workspace }}/source.zip
+      PUBLISH_RELEASE: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ZIP'i ac
+        run: |
+          : > build.log
+          rm -rf project && mkdir project
+          unzip -q source.zip -d project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Derle, dogrula, yayimla
+        run: |
+          set -o pipefail
+          bash project/ci/run.sh 2>&1 | tee -a build.log
+
+      - name: Build logunu yayimla
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f build.log ] || echo "(log olusmadi)" > build.log
+          {
+            echo "Durum: ${{ job.status }}"
+            echo "Commit: $GITHUB_SHA"
+            echo "Zaman: $(date -u +%FT%TZ)"
+            echo
+            echo "Onemli satirlar:"
+            echo '```'
+            grep -n -E 'error:|FAILED|What went wrong|Caused by|Exception|HATA' build.log | head -40 || true
+            echo '```'
+            echo
+            echo "Son satirlar:"
+            echo '```'
+            tail -n 100 build.log
+            echo '```'
+          } > notes.md
+          gh release delete build-log --cleanup-tag --yes || true
+          gh release create build-log build.log --prerelease --target "$GITHUB_SHA" --title "Build logu" --notes-file notes.md
